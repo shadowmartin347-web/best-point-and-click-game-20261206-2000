@@ -7,7 +7,7 @@
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
@@ -53,8 +53,31 @@ function treeSummary(dir: string): string {
   return `${files} files, ${bytes} bytes`;
 }
 
+function chmodTree(dir: string): void {
+  // The grader reads /output as a different user, and copies keep their
+  // read-only source modes while new directories take the process umask:
+  // make every directory 0755 and every file 0644 so the reader can read
+  // everything. Symlinks are skipped, never followed (there are none).
+  chmodSync(dir, 0o755);
+  const stack = [dir];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue;
+      const path = join(current, entry.name);
+      if (entry.isDirectory()) {
+        chmodSync(path, 0o755);
+        stack.push(path);
+      } else if (entry.isFile()) {
+        chmodSync(path, 0o644);
+      }
+    }
+  }
+}
+
 try {
   writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
+  chmodTree(out);
   console.log(`dossier written: game/ ${treeSummary(join(out, 'game'))}; screenshots/ ${treeSummary(join(out, 'screenshots'))}`);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
