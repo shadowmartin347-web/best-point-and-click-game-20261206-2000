@@ -53,12 +53,24 @@ function treeSummary(dir: string): string {
   return `${files} files, ${bytes} bytes`;
 }
 
+function tryChmod(path: string, mode: number): void {
+  // Best effort only: the output root may be pre-created by the harness
+  // under another owner (chmod then fails EPERM), but the files and
+  // directories this run created are ours and chmod fine. A mode fix must
+  // never turn an otherwise successful hand-in into a failed run.
+  try {
+    chmodSync(path, mode);
+  } catch {
+    // Leave the existing mode alone.
+  }
+}
+
 function chmodTree(dir: string): void {
   // The grader reads /output as a different user, and copies keep their
   // read-only source modes while new directories take the process umask:
   // make every directory 0755 and every file 0644 so the reader can read
   // everything. Symlinks are skipped, never followed (there are none).
-  chmodSync(dir, 0o755);
+  tryChmod(dir, 0o755);
   const stack = [dir];
   while (stack.length > 0) {
     const current = stack.pop()!;
@@ -66,10 +78,10 @@ function chmodTree(dir: string): void {
       if (entry.isSymbolicLink()) continue;
       const path = join(current, entry.name);
       if (entry.isDirectory()) {
-        chmodSync(path, 0o755);
+        tryChmod(path, 0o755);
         stack.push(path);
       } else if (entry.isFile()) {
-        chmodSync(path, 0o644);
+        tryChmod(path, 0o644);
       }
     }
   }
